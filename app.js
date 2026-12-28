@@ -30,6 +30,7 @@ const storeInfoEl = document.getElementById('storeInfo');
 const weekLabelEl = document.getElementById('weekLabel');
 const dateRangeEl = document.getElementById('dateRange');
 const scheduleBodyEl = document.getElementById('scheduleBody');
+const pdvHeaderEl = document.getElementById('pdvHeader');
 const prevWeekBtn = document.getElementById('prevWeekBtn');
 const nextWeekBtn = document.getElementById('nextWeekBtn');
 
@@ -129,6 +130,14 @@ function parseSheetIntoBlocks(sheetName, rows) {
         if (parsed) dayCols.push({ col: colIndex, date: parsed });
       });
 
+      // columna opcional "PDV" por día, a la derecha de "Salida"
+      // (la usan los promotores de ruta, que cubren más de una tienda)
+      const subHeaderRow = rows[subHeaderRowIndex] || [];
+      dayCols.forEach((d) => {
+        const label = subHeaderRow[d.col + 2];
+        d.pdvCol = typeof label === 'string' && /^\s*pdv\s*$/i.test(label) ? d.col + 2 : -1;
+      });
+
       // columna opcional "Tienda" (si existe en el Excel)
       let storeCol = -1;
       headerRow.forEach((cellValue, colIndex) => {
@@ -149,12 +158,13 @@ function parseSheetIntoBlocks(sheetName, rows) {
           const name = String(nameCell).trim();
           if (!name) break;
 
-          const days = dayCols.map(({ col, date }) => {
+          const days = dayCols.map(({ col, date, pdvCol }) => {
             const entrada = formatCellValue(parsePossibleValue(dataRow[col]));
             const salida = formatCellValue(parsePossibleValue(dataRow[col + 1]));
             const feriado = entrada.feriado || salida.feriado;
             const libre = entrada.libre || salida.libre;
-            return { date, entrada, salida, feriado, libre };
+            const pdv = pdvCol >= 0 && dataRow[pdvCol] ? String(dataRow[pdvCol]).trim() : '';
+            return { date, entrada, salida, feriado, libre, pdv };
           });
 
           const store = storeCol >= 0 ? (dataRow[storeCol] ? String(dataRow[storeCol]).trim() : '') : '';
@@ -279,6 +289,10 @@ function renderCurrentBlock() {
   weekLabelEl.textContent = block.weekLabel;
   dateRangeEl.textContent = `${formatDateShort(block.startDate)} – ${formatDateShort(block.endDate)}`;
 
+  // La columna PDV solo aparece si el promotor tiene puntos de venta asignados por día
+  const showPdv = promotorData.days.some((day) => day.pdv);
+  if (pdvHeaderEl) pdvHeaderEl.hidden = !showPdv;
+
   const today = todayAtMidnight();
   scheduleBodyEl.innerHTML = promotorData.days.map((day) => {
     const rowClass = isSameDay(day.date, today) ? ' class="is-today"' : '';
@@ -292,11 +306,13 @@ function renderCurrentBlock() {
       : day.salida.libre
       ? `<td class="libre-cell">${escapeHtml(day.salida.text === '-' ? 'Libre' : day.salida.text)}</td>`
       : `<td>${escapeHtml(day.salida.text)}</td>`;
+    const pdvCell = showPdv ? `<td>${escapeHtml(day.pdv)}</td>` : '';
     const dayCellClass = day.feriado ? ' day-cell feriado-cell' : day.libre ? ' day-cell libre-day-cell' : ' day-cell';
     return `<tr${rowClass}>
       <td class="${dayCellClass.trim()}">${dayNameOf(day.date)} ${day.date.getUTCDate()}</td>
       ${entradaCell}
       ${salidaCell}
+      ${pdvCell}
     </tr>`;
   }).join('');
 
